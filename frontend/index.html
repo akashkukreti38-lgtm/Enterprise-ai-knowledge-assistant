@@ -1,0 +1,117 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise AI Knowledge Assistant</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+<div class="container">
+
+    <header class="header">
+        <div>
+            <h1>Enterprise AI Knowledge Assistant</h1>
+            <p>Upload enterprise documents and get intelligent answers using RAG.</p>
+        </div>
+        <div class="status">
+            <span class="status-dot"></span>
+            System Online
+        </div>
+    </header>
+
+    <!-- PDF Upload -->
+    <section class="card">
+        <h2>📄 Upload Document</h2>
+        <p class="description">Add PDF documents to your knowledge base.</p>
+
+        <div class="upload-area">
+            <input type="file" id="fileInput" accept=".pdf">
+            <button id="uploadButton" onclick="uploadDocument()">
+                Upload PDF
+            </button>
+        </div>
+        <div id="uploadStatus" class="upload-status" aria-live="polite"></div>
+    </section>
+
+    <!-- AI Chat -->
+    <section class="card">
+        <h2>🤖 AI Knowledge Assistant</h2>
+        <p class="description">
+            Ask questions and receive answers generated from your uploaded documents.
+        </p>
+
+        <div id="chatMessages" class="chat-messages" aria-live="polite">
+            <div class="chat-welcome">
+                <h3>How can I help you?</h3>
+                <p>Ask me anything about the documents in your knowledge base.</p>
+            </div>
+        </div>
+
+        <div class="chat-input-area">
+            <input
+                type="text"
+                id="chatInput"
+                placeholder="Ask a question about your documents..."
+                aria-label="Ask the AI assistant"
+            >
+            <button id="chatButton" onclick="sendChatMessage()">
+                Send
+            </button>
+        </div>
+        <div id="chatStatus" class="status-message"></div>
+    </section>
+
+    <!-- Semantic Search -->
+    <section class="card">
+        <h2>🔎 Semantic Search</h2>
+        <p class="description">
+            Inspect the document chunks retrieved by Qdrant.
+        </p>
+
+        <div class="search-area">
+            <input
+                type="text"
+                id="questionInput"
+                placeholder="Example: What is the leave policy?"
+            >
+
+            <select id="topK">
+                <option value="3">Top 3 results</option>
+                <option value="5">Top 5 results</option>
+                <option value="10">Top 10 results</option>
+            </select>
+
+            <button id="searchButton" onclick="searchDocuments()">
+                Search
+            </button>
+        </div>
+
+        <div id="searchStatus"></div>
+    </section>
+
+    <!-- Search Results -->
+    <section class="card">
+        <div class="results-header">
+            <h2>📚 Retrieved Information</h2>
+            <span id="resultCount"></span>
+        </div>
+
+        <div id="results">
+            <div class="empty-state">
+                <p>Run semantic search to inspect retrieved document chunks.</p>
+            </div>
+        </div>
+    </section>
+
+    <footer>
+        <p>Enterprise AI Knowledge Assistant • FastAPI • Qdrant • Groq</p>
+    </footer>
+
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>

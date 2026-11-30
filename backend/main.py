@@ -1,4 +1,7 @@
+from urllib import response
+
 from fastapi import FastAPI, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import os
 import fitz
@@ -6,6 +9,11 @@ import pytesseract
 from PIL import Image
 import uuid
 import hashlib
+
+from fastapi import HTTPException
+from groq import Groq
+from dotenv import load_dotenv
+from pathlib import Path
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct, Distance, VectorParams
@@ -15,8 +23,29 @@ pytesseract.pytesseract.tesseract_cmd = (
     r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 )
 
+# Load environment variables from project root
+env_path = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(dotenv_path=env_path)
+
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+
+if not GROQ_API_KEY:
+    raise ValueError("GROQ_API_KEY not found in .env")
+
+# Initialize Groq client
+groq_client = Groq(api_key=GROQ_API_KEY)
+
+GROQ_MODEL = "openai/gpt-oss-20b"
 
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 COLLECTION_NAME = "enterprise_documents"
 
@@ -62,15 +91,120 @@ def hello(name:str):
         "message": f"hello {name}"
     }
 
+
 class ChatRequest(BaseModel):
     question: str
 
 
 @app.post("/chat")
 def chat(request: ChatRequest):
-    return {
-        "message": f"You asked: {request.question}"
-    }
+
+    # STEP 1: Convert question into an embedding
+    query_embedding = embedding_model.encode(
+        request.question
+    )
+
+    # STEP 2: Retrieve relevant chunks from Qdrant
+    results = qdrant_client.query_points(
+        collection_name=COLLECTION_NAME,
+        query=query_embedding.tolist(),
+        limit=3
+    ).points
+
+    # Handle empty retrieval results
+    if not results:
+        return {
+            "question": request.question,
+            "answer": "I could not find relevant information in the uploaded documents.",
+            "sources": []
+        }
+
+    # STEP 3: Prepare context from retrieved chunks
+    context_parts = []
+    sources = []
+
+    for result in results:
+
+        payload = result.payload
+
+        filename = payload.get("filename", "Unknown")
+        start_page = payload.get("start_page", "?")
+        end_page = payload.get("end_page", "?")
+        text = payload.get("text", "")
+
+        context_parts.append(
+            f"""
+            Source: {filename}
+            Pages: {start_page}-{end_page}
+            Content: {text}
+            """
+        )
+
+        sources.append({
+            "filename": filename,
+            "pages": f"{start_page}-{end_page}",
+            "chunk_index": payload.get("chunk_index"),
+            "score": result.score
+        })
+
+    context = "\n\n".join(context_parts)
+
+    # STEP 4: Send question and context to Groq
+    try:
+        response = groq_client.chat.completions.create(
+            model=GROQ_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": """
+                    You are an Enterprise AI Knowledge Assistant.
+
+                    Answer the user's question using ONLY the
+                    information provided in the document context.
+
+                    Instructions:
+                    1. Do not invent or assume information.
+                    2. If the answer is not available in the
+                       context, clearly say so.
+                    3. Give a clear and concise answer.
+                    4. Use the document information accurately.
+                    """
+                },
+                {
+                    "role": "user",
+                    "content": f"""
+                    Document Context:
+
+                    {context}
+
+                    User Question:
+
+                    {request.question}
+
+                    Answer based only on the document context.
+                    """
+                }
+            ],
+            max_completion_tokens=700
+        )
+
+        # STEP 5: Extract generated answer
+        answer = response.choices[0].message.content
+        print("GROQ RAW RESPONSE:", response)
+        print("GROQ MESSAGE:", response.choices[0].message)
+        print("GROQ FINISH REASON:", response.choices[0].finish_reason)
+
+        return {
+            "question": request.question,
+            "answer": answer,
+            "sources": sources
+        }
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"LLM generation failed: {str(e)}"
+        )
 
 class SearchRequest(BaseModel):
     question: str
